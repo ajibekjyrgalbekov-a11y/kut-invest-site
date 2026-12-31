@@ -25,9 +25,9 @@ const RMap = (() => {
     cur = cfg.currency; onPick = h.pick; onMove = h.move;
     try {
       const r = await fetch('https://tiles.openfreemap.org/styles/liberty'); if (!r.ok) throw 0;
-      map = new maplibregl.Map({ container: 'map', style: paint(await r.json()), center: cfg.center, zoom: cfg.zoom, maxPitch: 65, attributionControl: { compact: true } });
+      map = new maplibregl.Map({ container: 'map', style: paint(await r.json()), center: cfg.center, zoom: cfg.zoom - (innerWidth > 800 ? 0 : .7), maxPitch: 65, attributionControl: { compact: true } });
     } catch { document.getElementById('maperr').hidden = false; return; }
-    if (home()) map.panBy([0, 80], { duration: 0 });
+    if (home()) map.panBy([0, innerWidth > 800 ? 80 : 20], { duration: 0 });
     map.addControl(new maplibregl.NavigationControl(), 'top-right');
     map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-left');
     map.on('moveend', () => { draw(); onMove(); });
