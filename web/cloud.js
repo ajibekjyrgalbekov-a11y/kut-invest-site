@@ -14,7 +14,7 @@ window.CLOUD = (() => {
   const dec = async (k, b) => JSON.parse(D.decode(await X.decrypt({ name: 'AES-GCM', iv: un(b.iv) }, k, un(b.ct))));
   const pair = async () => { const k = await X.generateKey({ ...OAEP, modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]) }, true, ['encrypt', 'decrypt']); return { pub: await X.exportKey('jwk', k.publicKey), priv: await X.exportKey('jwk', k.privateKey) }; };
   const seal = async (o, users) => { const raw = rnd(32), b = await enc(await X.importKey('raw', raw, 'AES-GCM', false, ['encrypt']), o); b.k = {}; for (const u of users) b.k[u.id] = b64(await X.encrypt(OAEP, await X.importKey('jwk', u.pub, OAEP, false, ['encrypt']), raw)); return b; };
-  const open = async b => { const mine = b && b.k[sess.id]; if (!mine) fail('Контакт собственника видят только агент объекта и администратор'); const raw = await X.decrypt(OAEP, await X.importKey('jwk', sess.priv, OAEP, false, ['decrypt']), un(mine)); return dec(await X.importKey('raw', raw, 'AES-GCM', false, ['decrypt']), b); };
+  const open = async b => { const mine = b && b.k[sess.id]; if (!mine) fail('Контакт собственника видит только агент объекта'); const raw = await X.decrypt(OAEP, await X.importKey('jwk', sess.priv, OAEP, false, ['decrypt']), un(mine)); return dec(await X.importKey('raw', raw, 'AES-GCM', false, ['decrypt']), b); };
   const lock = async (login, pass, secret) => { const salt = b64(rnd(16)); return { h: await hash(login), salt, box: await enc(await passKey(pass, salt), secret) }; };
 
   /* GitHub */

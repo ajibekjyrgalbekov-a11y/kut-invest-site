@@ -203,7 +203,7 @@ on('GET', '/api/objects/:id', 'user', c => view(c.user, getObj(c.id)));
 on('GET', '/api/objects/:id/history', 'user', c => { getObj(c.id); return all('SELECT h.what,h.at,u.name FROM history h JOIN users u ON u.id=h.user_id WHERE object_id=? ORDER BY h.id DESC LIMIT 50', c.id); });
 on('GET', '/api/objects/:id/owner', 'user', c => {
   const o = getObj(c.id);
-  if (!mine(c.user, o)) throw new Fail(403, 'Контакт собственника видят только агент объекта и администратор');
+  if (!mine(c.user, o)) throw new Fail(403, 'Контакт собственника видит только агент объекта');
   run('INSERT INTO owner_views(object_id,user_id,at) VALUES(?,?,?)', o.id, c.user.id, Date.now());
   return { owner_name: o.owner_name, owner_phone: o.owner_phone };
 });

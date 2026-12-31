@@ -76,7 +76,7 @@ window.LOCAL = (() => {
     if (method === 'GET' && what === 'objects') {
       if (!id) { if (!cloud) await warm(s); return s.objs.map(view).sort((a, b) => b.created - a.created || b.id - a.id); }
       if (sub === 'history') return s.hist.filter(h => h.object_id === id).slice(0, 50);
-      if (sub === 'owner') { const o = obj(id); if (!mine(o)) fail('Контакт собственника видят только агент объекта и администратор'); const w = cloud ? await C.open(o.own) : { owner_name: o.owner_name, owner_phone: o.owner_phone }; s.views.unshift({ at: Date.now(), name: ME.name, object_id: id }); s.views.length = Math.min(50, s.views.length); await write(s); return w; }
+      if (sub === 'owner') { const o = obj(id); if (!mine(o)) fail('Контакт собственника видит только агент объекта'); const w = cloud ? await C.open(o.own) : { owner_name: o.owner_name, owner_phone: o.owner_phone }; s.views.unshift({ at: Date.now(), name: ME.name, object_id: id }); s.views.length = Math.min(50, s.views.length); await write(s); return w; }
       return view(obj(id));
     }
     if (is('POST', 'objects') && !id) { const o = readObj(b), d = b.force ? [] : dups(s, o, 0); if (d.length) fail('Похоже, такой объект уже есть', { duplicates: d }); const t = Date.now(), agent = boss() && cloud && b.agent_id ? worker(s, b.agent_id).id : ME.id, n = { ...await pack(s, o, agent), id: ++s.next, agent_id: agent, demo: 0, status: 'active', created: t, updated: t, status_at: t, photos: [], videos: [] }; s.objs.push(n); log(n.id, 'Объект добавлен, цена ' + money(o.price)); await write(s); navigator.storage?.persist?.(); return view(n); }

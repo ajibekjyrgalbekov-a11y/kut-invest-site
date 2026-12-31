@@ -5,7 +5,7 @@ const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [..
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const TYPES = { flat: 'Квартира', house: 'Дом', land: 'Участок' }, STATUS = { active: 'В продаже', deposit: 'Задаток', sold: 'Продан', off: 'Снят с продажи' };
 const SHOW = { planned: 'Запланирован', done: 'Состоялся', cancelled: 'Отменён' };
-const CONDITIONS = ['ПСО', 'Требует ремонта', 'Хороший', 'Евроремонт'], DOCS = ['Красная книга', 'ДДУ', 'Договор купли-продажи', 'В процессе оформления'], UTIL = ['Свет', 'Вода', 'Газ', 'Канализация', 'Отопление'];
+const CONDITIONS = ['ПСО', 'Требует ремонта', 'Хороший', 'Евроремонт'], DOCS = ['Красная книга', 'Техпаспорт', 'ДДУ', 'В процессе оформления'], UTIL = ['Свет', 'Вода', 'Газ', 'Канализация', 'Отопление'];
 const EMPTY = { q: '', type: '', status: 'sale', pmin: '', pmax: '', rooms: [], amin: '', amax: '', lmin: '', lmax: '', floors: [], notfirst: false, notlast: false, district: '', condition: '', documents: '', agent: '', screen: false, sort: 'new' };
 let S = { objs: [], f: { ...EMPTY }, pop: null, aslist: false, at: null, sel: new Set(), only: null, day: ymd(new Date()), month: null }, dirty = false;
 
@@ -174,7 +174,7 @@ async function objectView(id) {
   <div class="row"><a class="btn" target="_blank" rel="noreferrer" href="${S.config.twogis}/geo/${o.lng.toFixed(6)},${o.lat.toFixed(6)}?m=${o.lng.toFixed(6)}%2C${o.lat.toFixed(6)}%2F18">Открыть в 2ГИС</a>${sale ? '<button class="btn" id="addshow">Записать показ</button>' : ''}<button class="btn" id="tosel">${S.sel.has(id) ? 'Убрать из подборки' : 'В подборку'}</button></div>
   ${o.can ? `<div class="box"><h3>Продажа</h3><div class="row">${o.status !== 'active' ? '<button class="btn primary" data-st="active">Вернуть в продажу</button>' : '<button class="btn" data-st="deposit">Взят задаток</button>'}${o.status !== 'sold' ? '<button class="btn" data-st="sold">Продан</button>' : ''}${o.status !== 'off' && o.status !== 'sold' ? '<button class="btn danger" data-st="off">Снять с продажи</button>' : ''}</div></div>` : ''}
   ${o.note ? `<div class="box"><h3>Заметка для своих</h3><p class="pre">${esc(o.note)}</p></div>` : ''}
-  <div class="box"><h3>Собственник</h3><div id="own">${o.can ? '<button class="btn" id="owner">Показать контакт</button>' : `<p class="muted">Контакт видят только агент объекта и администратор. Обратитесь к агенту.</p>`}</div></div>
+  <div class="box"><h3>Собственник</h3><div id="own">${o.can ? '<button class="btn" id="owner">Показать контакт</button>' : `<p class="muted">Контакт видит только агент объекта. Обратитесь к нему.</p>`}</div></div>
   <div class="box"><h3>Агент</h3><p>${esc(a.name)}</p>${a.phone && a.id !== S.user.id ? `<div class="row"><a class="btn" href="${esc(tel(a.phone))}">${esc(a.phone)}</a>${wa(a.phone) ? `<a class="btn" target="_blank" rel="noreferrer" href="${wa(a.phone)}">WhatsApp</a>` : ''}</div>` : ''}</div>
   ${o.can ? `<div class="row"><a class="btn" href="#/edit/${id}">Изменить</a>${isAdmin() ? '<button class="btn danger" id="del">Удалить навсегда</button>' : ''}</div>` : ''}
   <div><h3>История</h3><ul class="hist" id="hist"></ul></div></div>`;
@@ -218,11 +218,11 @@ async function editView(id) {
   <div class="grid2">${n('rooms', 'Комнат')}${n('area', 'Площадь, м²')}${n('land', 'Участок, соток')}${n('floor', 'Этаж')}${n('floors', 'Этажей в доме')}<label data-k="condition">Ремонт<select name="condition">${opts([...new Set([...CONDITIONS, o.condition].filter(Boolean))], o.condition, 'Не указан')}</select></label></div>
   <label>Документы<select name="documents">${opts([...new Set([...DOCS, o.documents].filter(Boolean))], o.documents, 'Не указаны')}</select></label>
   <div data-k="utilities"><p class="muted">Коммуникации</p><div class="row">${UTIL.map(x => `<label class="check"><input type="checkbox" data-util="${x}"${u.includes(x) ? ' checked' : ''}>${x}</label>`).join('')}</div></div>
-  <label>Описание для клиента<textarea name="description" placeholder="Состояние, планировка, что рядом">${v('description')}</textarea></label>
-  <label>Заметка для своих<textarea name="note" placeholder="Торг, ключи, когда удобно показать">${v('note')}</textarea></label>
-  <div class="box"><h3>Собственник</h3><p class="muted">${S.trial ? 'Пробная версия: сохранится только на этом устройстве.' : 'Видят только агент объекта и администратор.'}</p><label>Имя<input name="owner_name" value="${v('owner_name')}" autocomplete="off"></label><label>Телефон<input name="owner_phone" type="tel" value="${v('owner_phone')}" autocomplete="off"></label></div>
+  <label>Описание<textarea name="description" placeholder="Состояние, планировка, что рядом, торг, когда удобно показать">${v('description')}</textarea></label>
+  ${o.note ? `<label>Старая заметка для своих<textarea name="note">${v('note')}</textarea></label>` : ''}
+  <div class="box"><h3>Собственник</h3><p class="muted">${S.trial ? 'Пробная версия: сохранится только на этом устройстве.' : 'Видит только агент объекта.'}</p><label>Имя<input name="owner_name" value="${v('owner_name')}" autocomplete="off"></label><label>Телефон<input name="owner_phone" type="tel" value="${v('owner_phone')}" autocomplete="off"></label></div>
   ${isAdmin() ? `<label>Агент<select name="agent_id">${opts(S.team.filter(t => t.active || t.id === o.agent_id).map(t => [t.id, t.name]), o.agent_id || S.user.id)}</select></label>` : ''}
-  <div class="stack"><label>Фото до 30 штук, видео до 10 штук по 500 МБ<input type="file" id="ph" accept="image/*,video/*" multiple></label><div class="thumbs" id="thumbs"></div></div>
+  <div class="stack"><label>Фото до 30 штук, видео до 10 штук по ${!LOCAL ? 500 : S.trial ? 100 : 25} МБ<input type="file" id="ph" accept="image/*,video/*" multiple></label><div class="thumbs" id="thumbs"></div></div>
   <p class="err" role="alert"></p><div id="dups"></div><button class="btn primary" type="submit">${id ? 'Сохранить' : 'Добавить объект'}</button></form>`;
   $('#side').scrollTop = 0;
   const form = $('#side form'), info = t => { const e = $('#ptinfo'); e.classList.toggle('warn', !!rough); e.textContent = t || rough || (pt ? 'Точка стоит. Её можно перетащить на карте.' : 'Начните писать адрес, точка появится сама. Или нажмите на карту.'); };
