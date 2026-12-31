@@ -105,24 +105,28 @@ window.CLOUD = (() => {
 
   /* замки для входа: открытый файл без имён, логинов и телефонов */
   let gates, checked = 0;
-  async function loadGates() {
+  async function loadGates() { // только что созданный файл GitHub показывает не сразу
+    for (let i = 0; ; i++) { const r = await fetchGates(); if (r || !sess || i > 3) { if (!r && sess) fail('Не удалось проверить вход. Обновите страницу'); checked = Date.now(); return gates = r; } await wait(1500); }
+  }
+  async function fetchGates() {
     const ref = '?ref=accounts'; let r;
     try { r = await getJson(site, 'accounts.json', ref); }
     catch (e) { if (!e.key && !e.limit) throw e; try { r = await getJson(site, 'accounts.json', ref, { token: '' }); } catch (e) { if (!e.limit) throw e; const x = await fetch(`https://raw.githubusercontent.com/${owner}/${site}/accounts/accounts.json`, { cache: 'no-store' }).catch(() => fail('Нет интернета или GitHub недоступен')); r = x.ok ? { value: await x.json() } : x.status === 404 ? null : fail('GitHub недоступен'); } }
-    if (!r && sess) fail('Не удалось проверить вход. Обновите страницу'); checked = Date.now(); return gates = r;
+    return r;
   }
-  async function publish(team, token) {
+  async function publish(team, token) { for (let i = 0; ; i++) try { return await publishOnce(team, token); } catch (e) { if (!e.conflict || i > 5) throw e; await wait(1000 * (i + 1)); } }
+  async function publishOnce(team, token) {
     const list = team.filter(u => u.active).map(u => ({ id: u.id, ...u.gate })), cur = await getJson(site, 'accounts.json', '?ref=accounts', { token });
     if (cur && JSON.stringify(cur.value.users) === JSON.stringify(list)) return;
-    await put(site, 'accounts.json', text64({ v: 1, users: list }), cur && cur.sha, 'accounts', token); gates = { value: { v: 1, users: list } };
+    await put(site, 'accounts.json', text64({ v: 1, users: list }), cur && cur.sha, 'accounts', token); gates = { value: { v: 1, users: list } }; checked = Date.now();
   }
   const drop = () => { save(null); st = null; };
   async function alive() { // смена пароля или отключение закрывает вход на всех устройствах
     if (!sess) return false; if (Date.now() - checked > 45000 || !gates) await loadGates(); const g = gates && gates.value.users.find(u => u.id === sess.id);
     if (!g || g.box.ct.slice(0, 24) !== sess.sum) { drop(); return false; } return true;
   }
-  async function login(name, pass) {
-    await loadGates(); const h = await hash(name), g = gates.value.users.find(u => u.h === h), bad = 'Неверный логин или пароль';
+  async function login(name, pass, ready) {
+    if (!ready) await loadGates(); if (!gates) fail('Не удалось проверить вход. Подождите минуту и попробуйте ещё раз'); const h = await hash(name), g = gates.value.users.find(u => u.h === h), bad = 'Неверный логин или пароль';
     let s; try { s = await dec(await passKey(pass, g ? g.salt : b64(rnd(16))), g.box); } catch { fail(bad); }
     save({ id: g.id, sum: g.box.ct.slice(0, 24), ...s }); st = null;
   }
@@ -159,7 +163,7 @@ window.CLOUD = (() => {
     const k = await pair(), me = { id: 1, name, phone, login: l, role: 'admin', active: 1, pub: k.pub, gate: await lock(l, password, { token: adminKey, staff: staffKey, priv: k.priv }) };
     const ref = await gh(`${site}/git/ref/heads/accounts`, { token: adminKey }); if (ref.status === 404) { const m = await gh(`${site}/git/ref/heads/main`, { token: adminKey }), c = m.ok && await gh(`${site}/git/refs`, { method: 'POST', token: adminKey, body: { ref: 'refs/heads/accounts', sha: (await m.json()).object.sha } }); if (!c || !c.ok) fail(`У ключа администратора нет права записи в ${site}`); }
     await put(data, 'state.json', text64({ next: 0, objs: [], hist: [], cols: [], shows: [], views: [], team: [me] }), old && old.sha, '', adminKey);
-    await publish([me], adminKey); await login(l, password);
+    await publish([me], adminKey); await login(l, password, true);
   }
   async function setKeys({ adminKey, staffKey, password }) { // раз в год или когда уходит сотрудник
     const a = adminKey || sess.token, b = staffKey || sess.staff; await loadGates(); const g = gates.value.users.find(u => u.id === sess.id);
