@@ -2,7 +2,7 @@
 const http = require('node:http'), fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto');
 const { DatabaseSync } = require('node:sqlite'), { spawn, spawnSync } = require('node:child_process'), { pipeline } = require('node:stream/promises');
 
-const PORT = +process.env.PORT || 4300, HOST = process.env.HOST || '127.0.0.1';
+const PORT = +process.env.PORT || 4300, HOST = process.env.HOST || (JSON.parse(require('node:fs').readFileSync(require('node:path').join(__dirname, 'config.json'), 'utf8')).wifi && !process.env.DATA_DIR ? '0.0.0.0' : '127.0.0.1'); // wifi: true открывает сайт устройствам в той же сети
 const HTTPS = process.env.HTTPS === '1'; // включить, когда сайт стоит за https
 const DATA = process.env.DATA_DIR || path.join(__dirname, 'data'), PHOTOS = path.join(DATA, 'photos'), VIDEOS = path.join(DATA, 'videos');
 const FFMPEG = process.env.FFMPEG || 'ffmpeg', hasFfmpeg = spawnSync(FFMPEG, ['-version'], { windowsHide: true }).status === 0;
@@ -54,22 +54,25 @@ function num(v, name, min, max, int) {
 const need = (v, msg) => { if (v == null || v === '') throw new Fail(400, msg); return v; };
 function password(p) { p = String(p ?? ''); if (p.length < 8 || p.length > 200) throw new Fail(400, 'Пароль должен быть не короче 8 символов'); return p; }
 
-const cookie = (v, age) => `sid${PORT}=${v}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${age}${HTTPS ? '; Secure' : ''}`;
-function openSession(res, id) {
+const cookie = (v, age, secure = HTTPS) => `sid${PORT}=${v}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${age}${secure ? '; Secure' : ''}`;
+function openSession(res, id, secure) {
   const t = crypto.randomBytes(32).toString('hex');
   run('DELETE FROM sessions WHERE expires<?', Date.now());
   run('INSERT INTO sessions VALUES(?,?,?)', sha(t), id, Date.now() + 14 * DAY);
-  res.setHeader('Set-Cookie', cookie(t, 14 * 86400));
+  res.setHeader('Set-Cookie', cookie(t, 14 * 86400, secure || HTTPS));
 }
 const sid = req => (new RegExp(`(?:^|;\\s*)sid${PORT}=([a-f0-9]{64})`).exec(req.headers.cookie || '') || [])[1];
 function auth(req) {
   const t = sid(req);
   return t ? one('SELECT u.id,u.name,u.login,u.phone,u.role FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=? AND s.expires>? AND u.active=1', sha(t), Date.now()) : undefined;
 }
+// Через туннель Cloudflare все приходят с этого компьютера, настоящий адрес лежит в заголовке. Верим ему только от своего компьютера.
+const viaTunnel = req => /^(::1|(::ffff:)?127\.)/.test(req.socket.remoteAddress || '') && !!req.headers['cf-connecting-ip'];
+const ipOf = req => viaTunnel(req) ? String(req.headers['cf-connecting-ip']).slice(0, 60) : req.socket.remoteAddress;
 const fails = new Map();
-function throttle(key) {
+function throttle(key, max = 8) {
   const f = fails.get(key);
-  if (f && f.until > Date.now() && f.n >= 8) throw new Fail(429, 'Слишком много попыток. Подождите 15 минут');
+  if (f && f.until > Date.now() && f.n >= max) throw new Fail(429, 'Слишком много попыток. Подождите 15 минут');
   if (fails.size > 5000) fails.clear();
 }
 function failed(key) { const f = fails.get(key); fails.set(key, f && f.until > Date.now() ? { n: f.n + 1, until: f.until } : { n: 1, until: Date.now() + 15 * 6e4 }); }
@@ -178,11 +181,11 @@ on('POST', '/api/setup', 'open', c => {
   openSession(c.res, id); return {};
 });
 on('POST', '/api/login', 'open', c => {
-  const login = str(c.body.login, 60).toLowerCase(), key = login + '|' + c.req.socket.remoteAddress;
-  throttle(key);
+  const login = str(c.body.login, 60).toLowerCase(), ip = ipOf(c.req), key = login + '|' + ip, from = 'ip|' + ip;
+  throttle(key); throttle(from, 40);
   const u = one('SELECT * FROM users WHERE login=?', login);
-  if (!checkPass(String(c.body.password ?? '').slice(0, 200), u ? u.hash : DUMMY) || !u || !u.active) { failed(key); throw new Fail(401, 'Неверный логин или пароль'); }
-  fails.delete(key); openSession(c.res, u.id); return {};
+  if (!checkPass(String(c.body.password ?? '').slice(0, 200), u ? u.hash : DUMMY) || !u || !u.active) { failed(key); failed(from); throw new Fail(401, 'Неверный логин или пароль'); }
+  fails.delete(key); openSession(c.res, u.id, viaTunnel(c.req)); return {};
 });
 on('POST', '/api/logout', 'user', c => { run('DELETE FROM sessions WHERE token=?', sha(sid(c.req))); c.res.setHeader('Set-Cookie', cookie('', 0)); return {}; });
 on('POST', '/api/password', 'user', c => {
@@ -428,5 +431,5 @@ server.requestTimeout = 60 * 6e4; // большое видео с телефон
 for (const v of all("SELECT id,file FROM videos WHERE state='processing'")) enqueue(v); // доделать после перезапуска
 const local = ['127.0.0.1', 'localhost', '::1'].includes(HOST);
 const setupCode = !local && !one('SELECT 1 FROM users') ? crypto.randomBytes(4).toString('hex') : '';
-server.listen(PORT, HOST, () => { console.log(`Сайт работает: http://localhost:${PORT}`); if (setupCode) console.log('Код для создания администратора: ' + setupCode); });
+server.listen(PORT, HOST, () => { console.log(`Сайт работает: http://localhost:${PORT}`); if (!local) for (const a of Object.values(require('node:os').networkInterfaces()).flat()) if (a.family === 'IPv4' && !a.internal) console.log(`С других устройств в этой сети: http://${a.address}:${PORT}`); if (setupCode) console.log('Код для создания администратора: ' + setupCode); });
 server.on('error', e => { console.error(e.code === 'EADDRINUSE' ? `Сайт уже запущен. Откройте http://localhost:${PORT}` : e.message); process.exit(1); });

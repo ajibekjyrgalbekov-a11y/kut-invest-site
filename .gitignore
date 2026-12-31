@@ -3,3 +3,4 @@ design/
 node_modules/
 *.log
 .env*
+bin/

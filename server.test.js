@@ -100,3 +100,13 @@ test('поиск адреса по скачанной базе', () => {
   assert.ok(!find('Черёмушки').some(r => r.near), 'дальнее село не должно подставляться само');
   for (const q of ['', '5', '...', 'ул.', '((((', 'кв 5']) find(q);
 });
+
+test('вход через открытую ссылку: защищённая кука и лимит попыток по адресу', async () => {
+  const go = (body, ip) => fetch(`http://127.0.0.1:${PORT}/api/login`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-App': '1', 'CF-Connecting-IP': ip }, body: JSON.stringify(body) });
+  const ok = await go({ login: 'a2', password: 'test-pass-1' }, '203.0.113.5');
+  assert.equal(ok.status, 200); assert.match(ok.headers.get('set-cookie'), /HttpOnly.*Secure/);
+  let last; for (let i = 0; i < 41; i++) last = (await go({ login: 'x' + i, password: 'bad' }, '203.0.113.9')).status;
+  assert.equal(last, 429);
+  assert.equal((await go({ login: 'a2', password: 'test-pass-1' }, '203.0.113.6')).status, 200);
+  for (const u of ['/api/objects', '/api/collections', '/api/objects/1/owner', '/photo/1', '/video/1']) assert.notEqual((await fetch(`http://127.0.0.1:${PORT}${u}`)).status, 200, u);
+});
