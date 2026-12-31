@@ -346,6 +346,8 @@ const route = guard(async () => {
 });
 function setMap(on) { document.body.classList.toggle('showmap', on); $('#flip').textContent = on ? 'Список' : 'Карта'; }
 async function load() { Object.assign(S, await api('GET', '/api/state')); if (S.user) S.objs = await api('GET', '/api/objects'); }
+// iPhone: не приближать страницу при нажатии на поле. Увеличивать пальцами по-прежнему можно
+if (/iPhone|iPod/.test(navigator.userAgent)) $('meta[name=viewport]').content += ',maximum-scale=1';
 (async () => {
   addEventListener('kut-toast', e => toast(e.detail));
   try { await load(); } catch (e) { if (LOCAL && e.key) return keysGate(e.message); $('#gate').hidden = false; $('#gate').textContent = e.message; return; }

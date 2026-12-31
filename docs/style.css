@@ -145,3 +145,28 @@ body:not(.home) #mapbox .maplibregl-ctrl-top-right{top:8px}body:not(.home) #tilt
  .sheet thead{display:none}.sheet,.sheet tbody{display:block}.sheet tr{display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;padding:12px 0;border-bottom:1px solid var(--line)}.sheet tr:last-child{border:0}.sheet td{display:block;padding:0;border:0;text-align:left!important;min-width:0;overflow-wrap:anywhere}.sheet td[data-l]::before{content:attr(data-l);display:block;font-size:11px;color:var(--mute)}.sheet td:first-child{grid-column:1/-1;font-weight:600;font-size:15px}.sheet td:empty{display:none}
 }
 @media(max-width:360px){.pickbar .btn{padding:5px 8px;font-size:12px}.pickbar{padding:7px 8px;gap:5px}.pickbar .row{gap:5px}}
+
+/* телефон: ещё мельче. Поля ввода остаются 16px, иначе iPhone сам приближает страницу */
+@media(max-width:800px){
+ body{font-size:13px}h1{font-size:18px}h2{font-size:15px}h3{font-size:13px}.muted,label{font-size:12px}label.check{font-size:13px;min-height:28px}
+ .btn{min-height:33px;padding:4px 10px;font-size:13px;border-radius:10px}input:not([type=checkbox]),select,textarea{min-height:35px;padding:4px 9px;border-radius:10px}textarea{min-height:66px}input[type=checkbox]{width:17px;height:17px;min-height:17px}
+ .stack{gap:10px}.grid2{gap:8px}.row{gap:6px}#page{padding:12px 10px}.panel{padding:12px;border-radius:14px}
+ #app{padding-bottom:calc(48px + env(safe-area-inset-bottom))}#top{height:48px}#top nav{height:calc(48px + env(safe-area-inset-bottom));padding-top:3px;padding-bottom:calc(3px + env(safe-area-inset-bottom))}#top nav a{font-size:10px;gap:1px;border-radius:10px}#top nav svg{width:18px;height:18px}#top .home .mk{width:36px;height:29px}#me i{width:32px;height:32px;font-size:14px}
+ .filters{padding-top:6px;gap:5px}.frow>input{min-height:37px;border-radius:11px;padding:0 10px}.frow>input::placeholder{font-size:13px}
+ .add{width:37px;min-height:37px;font-size:21px;margin-right:50px;border-radius:11px}.home #me{top:3px}.home #me i{width:36px;height:36px}
+ .frow .seg,.frow.two{gap:4px}.frow .seg button{min-height:31px;padding:2px 8px;font-size:12px;border-radius:10px}.frow.two .seg button{padding:2px 6px}.pop .seg button{min-width:38px;min-height:32px;padding:4px}
+ .home #tilt{top:120px;width:34px;min-height:29px;font-size:12px}
+ .listhead b,.listhead .btn,.listhead select,.listhead .link{min-height:30px;font-size:12px;padding:0 8px;border-radius:10px}.listhead select{font-size:12px}
+ .home:not(.aslist) .cards{gap:5px;padding-bottom:7px}.home:not(.aslist) .cards .card{flex-basis:calc((100vw - 40px)/4.75);border-radius:10px}.home:not(.aslist) .cards .pic{height:44px}.home:not(.aslist) .cards .card>div:last-child{padding:3px 5px 5px;font-size:10px}.home:not(.aslist) .cards .price{font-size:12px}.home:not(.aslist) .cards .card .muted{font-size:10px}.home:not(.aslist) .cards .card label input{width:16px;height:16px;min-height:16px}
+ .home:not(.aslist) #mapbox .maplibregl-ctrl-bottom-right{bottom:142px}
+ .aslist .cards .card{border-radius:14px}.aslist .cards .pic{height:120px}.aslist .cards .card>div:last-child{padding:7px 11px 5px}
+ .gallery img,.gallery video{height:200px}body.edit #mapbox{flex-basis:27vh}
+ .sheet tr{padding:9px 0;gap:4px 10px}.sheet td:first-child{font-size:13px}.sheet td[data-l]::before{font-size:10px}
+}
+
+/* iPhone приближает страницу при нажатии на поле мельче 16px, и её приходится двигать вбок */
+@media(max-width:800px){
+ html,body{overflow-x:hidden;overflow-x:clip;-webkit-text-size-adjust:100%;text-size-adjust:100%}#app,#gate{max-width:100vw}
+ input:not([type=checkbox]),select,textarea,label>input:not([type=checkbox]),label>select,label>textarea,.listhead select{font-size:16px}
+ .muted,.facts,p,h1,h2,h3,td{overflow-wrap:anywhere}
+}
