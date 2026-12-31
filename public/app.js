@@ -1,4 +1,6 @@
 'use strict';
+const LOCAL = window.LOCAL; // версия без сервера, см. web/local.js
+const photoUrl = id => LOCAL ? LOCAL.photo(id) : '/photo/' + id, clipUrl = id => LOCAL ? LOCAL.clip(id) : '/video/' + id, posterUrl = id => LOCAL ? LOCAL.poster(id) : `/video/${id}/poster`;
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const TYPES = { flat: 'Квартира', house: 'Дом', land: 'Участок' }, STATUS = { active: 'В продаже', deposit: 'Задаток', sold: 'Продан', off: 'Снят с продажи' };
@@ -17,6 +19,7 @@ const wa = p => { let d = String(p || '').replace(/\D/g, ''); if (/^0\d{9}$/.tes
 const tel = p => 'tel:' + String(p).replace(/[^\d+]/g, '');
 let tt; function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('on'), 3500); }
 function uploadVideo(id, file, onProgress) {
+  if (LOCAL) return LOCAL.video(id, file);
   return new Promise((ok, no) => { const x = new XMLHttpRequest(); x.open('POST', `/api/objects/${id}/videos`); x.setRequestHeader('X-App', '1'); x.setRequestHeader('Content-Type', 'application/octet-stream'); x.upload.onprogress = e => e.lengthComputable && onProgress(Math.round(e.loaded / e.total * 100)); x.onerror = () => no(new Error('Связь прервалась, видео не загружено')); x.onload = () => { let j = {}; try { j = JSON.parse(x.responseText); } catch { } x.status === 200 ? ok(j) : no(new Error(j.error || 'Видео не загружено')); }; x.send(file); });
 }
 const isVideo = f => /^video\//.test(f.type) || /\.(mp4|mov|m4v|webm|3gp)$/i.test(f.name);
@@ -42,14 +45,15 @@ function drawMedia(o) {
   const key = JSON.stringify([o.photos, ready]), g = $('.gallery', box); // не трогаем галерею, если в ней играет видео и состав не изменился
   if (!g || g.dataset.key !== key) {
     g?.remove();
-    if (o.photos.length || ready.length) { box.insertAdjacentHTML('afterbegin', `<div class="gallery">${o.photos.map(p => `<img src="/photo/${p}" alt="Фото объекта" data-big="${p}">`).join('')}${ready.map(v => `<video controls playsinline preload="none" poster="/video/${v.id}/poster" src="/video/${v.id}"></video>`).join('')}</div>`); $('.gallery', box).dataset.key = key; }
-    $$('[data-big]', box).forEach(i => i.onclick = () => modal(`<img src="/photo/${i.dataset.big}" alt="Фото объекта"><button class="btn" data-close>Закрыть</button>`, 'photo'));
+    if (o.photos.length || ready.length) { box.insertAdjacentHTML('afterbegin', `<div class="gallery">${o.photos.map(p => `<img src="${photoUrl(p)}" alt="Фото объекта" data-big="${p}">`).join('')}${ready.map(v => `<video controls playsinline preload="none" poster="${posterUrl(v.id)}" src="${clipUrl(v.id)}"></video>`).join('')}</div>`); $('.gallery', box).dataset.key = key; }
+    $$('[data-big]', box).forEach(i => i.onclick = () => modal(`<img src="${photoUrl(i.dataset.big)}" alt="Фото объекта"><button class="btn" data-close>Закрыть</button>`, 'photo'));
   }
   $('.mstate', box).innerHTML = `<span data-up="${o.id}">${esc(up[o.id] || '')}</span>${wait ? `<span>Видео обрабатывается: ${wait}. Страницу можно закрыть.</span>` : ''}${bad ? `<span class="err">Не удалось обработать видео: ${bad}. Удалите его в «Изменить» и загрузите снова.</span>` : ''}`;
   const inp = $('input[type=file]', box); if (inp) inp.disabled = !!up[o.id];
   clearTimeout(poll); if (wait) poll = setTimeout(async () => { try { const n = await api('GET', '/api/objects/' + o.id); put(n); drawMedia(n); } catch { } }, 3000);
 }
 async function api(method, url, body, raw) {
+  if (LOCAL) return LOCAL.api(method, url, body, raw);
   let r; try { r = await fetch(url, { method, headers: { 'X-App': '1', ...(raw ? { 'Content-Type': 'image/jpeg' } : body ? { 'Content-Type': 'application/json' } : {}) }, body: raw || (body ? JSON.stringify(body) : undefined) }); } catch { throw new Error('Нет связи с сервером'); }
   const j = await r.json().catch(() => ({}));
   if (!r.ok) { if (r.status === 401 && url !== '/api/login') setTimeout(() => location.reload(), 1200); throw Object.assign(new Error(j.error || 'Ошибка'), j); }
@@ -119,7 +123,7 @@ function listView() {
   $$('[data-pop]').forEach(b => b.onclick = () => openPop(S.pop === b.dataset.pop ? null : b.dataset.pop)); openPop(S.pop); $('#reset').onclick = () => { S.f = { ...EMPTY, rooms: [], floors: [] }; S.only = null; listView(); };
   drawList();
 }
-const pic = o => o.photos.length ? `<img class="pic" src="/photo/${o.photos[0]}" alt="" loading="lazy">` : (v => v ? `<img class="pic" src="/video/${v.id}/poster" alt="" loading="lazy">` : '<div class="pic none">Нет фото</div>')(o.videos.find(v => v.state === 'ready'));
+const pic = o => o.photos.length ? `<img class="pic" src="${photoUrl(o.photos[0])}" alt="" loading="lazy">` : (v => v ? `<img class="pic" src="${posterUrl(v.id)}" alt="" loading="lazy">` : '<div class="pic none">Нет фото</div>')(o.videos.find(v => v.state === 'ready'));
 function drawList(moved) {
   const box = $('#list'); if (!box) return;
   chipText(); const all = filtered(); if (!moved) RMap.show(all);
@@ -149,7 +153,7 @@ function clientText(ids) { // без точного адреса, собстве
 function shareBox(t, ids) {
   if (!S.config.clientLinks) {
     const text = clientText(ids); if (!text) return toast('Все объекты из подборки уже проданы или сняты');
-    const d = modal(`<div class="stack"><h2>Текст для клиента</h2><textarea rows="12" aria-label="Текст для клиента">${esc(text)}</textarea><p class="muted">Текст можно поправить перед отправкой. Фото прикрепите в WhatsApp отдельно.</p><div class="row"><a class="btn primary" id="wa" target="_blank" rel="noreferrer">WhatsApp</a><button class="btn" id="cp">Скопировать</button><a class="btn" target="_blank" href="/p/${t}">Показать с экрана</a><button class="btn" data-close>Закрыть</button></div></div>`), ta = $('textarea', d);
+    const d = modal(`<div class="stack"><h2>Текст для клиента</h2><textarea rows="12" aria-label="Текст для клиента">${esc(text)}</textarea><p class="muted">Текст можно поправить перед отправкой. Фото прикрепите в WhatsApp отдельно.</p><div class="row"><a class="btn primary" id="wa" target="_blank" rel="noreferrer">WhatsApp</a><button class="btn" id="cp">Скопировать</button>${LOCAL ? '' : `<a class="btn" target="_blank" href="/p/${t}">Показать с экрана</a>`}<button class="btn" data-close>Закрыть</button></div></div>`), ta = $('textarea', d);
     const upd = () => { $('#wa', d).href = 'https://wa.me/?text=' + encodeURIComponent(ta.value); }; ta.oninput = upd; upd(); $('#cp', d).onclick = () => copy(ta.value, 'Текст скопирован'); return;
   }
   const d = modal(`<div class="stack"><h2>Подборка готова</h2><input readonly value="${link(t)}" aria-label="Ссылка">${isLocal() ? '<p class="err">Сейчас сайт работает только на этом компьютере. У клиента ссылка откроется после размещения сайта в интернете.</p>' : ''}<div class="row"><button class="btn primary" id="cp">Скопировать</button><a class="btn" target="_blank" rel="noreferrer" href="https://wa.me/?text=${encodeURIComponent('Подборка недвижимости для вас: ' + link(t))}">WhatsApp</a><a class="btn" target="_blank" href="/p/${t}">Посмотреть</a><button class="btn" data-close>Закрыть</button></div></div>`);
@@ -216,7 +220,7 @@ async function editView(id) {
   <div data-k="utilities"><p class="muted">Коммуникации</p><div class="row">${UTIL.map(x => `<label class="check"><input type="checkbox" data-util="${x}"${u.includes(x) ? ' checked' : ''}>${x}</label>`).join('')}</div></div>
   <label>Описание для клиента<textarea name="description" placeholder="Состояние, планировка, что рядом">${v('description')}</textarea></label>
   <label>Заметка для своих<textarea name="note" placeholder="Торг, ключи, когда удобно показать">${v('note')}</textarea></label>
-  <div class="box"><h3>Собственник</h3><p class="muted">Видят только агент объекта и администратор.</p><label>Имя<input name="owner_name" value="${v('owner_name')}" autocomplete="off"></label><label>Телефон<input name="owner_phone" type="tel" value="${v('owner_phone')}" autocomplete="off"></label></div>
+  <div class="box"><h3>Собственник</h3><p class="muted">${LOCAL ? 'Пробная версия: сохранится только на этом устройстве.' : 'Видят только агент объекта и администратор.'}</p><label>Имя<input name="owner_name" value="${v('owner_name')}" autocomplete="off"></label><label>Телефон<input name="owner_phone" type="tel" value="${v('owner_phone')}" autocomplete="off"></label></div>
   ${isAdmin() ? `<label>Агент<select name="agent_id">${opts(S.team.filter(t => t.active || t.id === o.agent_id).map(t => [t.id, t.name]), o.agent_id || S.user.id)}</select></label>` : ''}
   <div class="stack"><label>Фото до 30 штук, видео до 10 штук по 500 МБ<input type="file" id="ph" accept="image/*,video/*" multiple></label><div class="thumbs" id="thumbs"></div></div>
   <p class="err" role="alert"></p><div id="dups"></div><button class="btn primary" type="submit">${id ? 'Сохранить' : 'Добавить объект'}</button></form>`;
@@ -243,7 +247,7 @@ async function editView(id) {
     if (!manual) info('Ищу адрес на карте…');
     timer = setTimeout(async () => { try { const r = await api('GET', '/api/geocode?q=' + encodeURIComponent(s)); if (my !== seq || !form.isConnected) return; if (!manual) auto(r[0]); if (!r.length) return; box.innerHTML = r.map((x, i) => `<button type="button" data-i="${i}">${esc(x.address)}${x.name ? ' (' + esc(x.name) + ')' : ''}<br><span class="muted">${esc(x.exact ? 'Дом есть на карте' : x.house ? 'Соседний дом' : x.kind === 'area' ? 'Район' : 'Улица')}</span></button>`).join(''); box.hidden = false; $$('button', box).forEach(b => b.onclick = () => { const x = r[b.dataset.i]; if (x.exact || !/\d/.test(form.address.value)) form.address.value = x.address; box.hidden = true; seq++; pick(x); }); } catch (e) { if (my === seq && !manual && form.isConnected) info(e.message); } }, 250);
   };
-  const thumbs = () => { $('#thumbs').innerHTML = (old ? old.photos : []).map(p => `<div><img src="/photo/${p}" alt="Фото"><button type="button" data-rm="${p}" aria-label="Удалить фото">×</button></div>`).join('') + (old ? old.videos : []).map(v => `<div>${v.state === 'ready' ? `<img src="/video/${v.id}/poster" alt="Видео"><i>Видео</i>` : `<span class="vid">${v.state === 'failed' ? 'Ошибка видео' : 'Видео в работе'}</span>`}<button type="button" data-rv="${v.id}" aria-label="Удалить видео">×</button></div>`).join('') + files.map((f, i) => `<div>${f.video ? `<span class="vid">${esc(f.video.name)}</span>` : `<img src="${f.url}" alt="Новое фото">`}<button type="button" data-rf="${i}" aria-label="Убрать файл">×</button></div>`).join(''); $$('[data-rf]').forEach(b => b.onclick = () => { const [f] = files.splice(+b.dataset.rf, 1); if (f.url) URL.revokeObjectURL(f.url); thumbs(); }); $$('[data-rv]').forEach(b => b.onclick = guard(async () => { if (!await ask('Удалить видео навсегда?', 'Удалить')) return; await api('DELETE', '/api/videos/' + b.dataset.rv); old.videos = old.videos.filter(v => v.id !== +b.dataset.rv); thumbs(); })); $$('[data-rm]').forEach(b => b.onclick = guard(async () => { if (!await ask('Удалить фото навсегда?', 'Удалить')) return; await api('DELETE', '/api/photos/' + b.dataset.rm); old.photos = old.photos.filter(p => p !== +b.dataset.rm); thumbs(); })); }; thumbs();
+  const thumbs = () => { $('#thumbs').innerHTML = (old ? old.photos : []).map(p => `<div><img src="${photoUrl(p)}" alt="Фото"><button type="button" data-rm="${p}" aria-label="Удалить фото">×</button></div>`).join('') + (old ? old.videos : []).map(v => `<div>${v.state === 'ready' ? `<img src="${posterUrl(v.id)}" alt="Видео"><i>Видео</i>` : `<span class="vid">${v.state === 'failed' ? 'Ошибка видео' : 'Видео в работе'}</span>`}<button type="button" data-rv="${v.id}" aria-label="Удалить видео">×</button></div>`).join('') + files.map((f, i) => `<div>${f.video ? `<span class="vid">${esc(f.video.name)}</span>` : `<img src="${f.url}" alt="Новое фото">`}<button type="button" data-rf="${i}" aria-label="Убрать файл">×</button></div>`).join(''); $$('[data-rf]').forEach(b => b.onclick = () => { const [f] = files.splice(+b.dataset.rf, 1); if (f.url) URL.revokeObjectURL(f.url); thumbs(); }); $$('[data-rv]').forEach(b => b.onclick = guard(async () => { if (!await ask('Удалить видео навсегда?', 'Удалить')) return; await api('DELETE', '/api/videos/' + b.dataset.rv); old.videos = old.videos.filter(v => v.id !== +b.dataset.rv); thumbs(); })); $$('[data-rm]').forEach(b => b.onclick = guard(async () => { if (!await ask('Удалить фото навсегда?', 'Удалить')) return; await api('DELETE', '/api/photos/' + b.dataset.rm); old.photos = old.photos.filter(p => p !== +b.dataset.rm); thumbs(); })); }; thumbs();
   let busy = Promise.resolve(); $('#ph').onchange = e => { const l = [...e.target.files]; e.target.value = ''; dirty = true; busy = (async () => { for (const f of l) { try { if (isVideo(f)) { if (f.size > 500 * 1024 * 1024) throw new Error(`«${f.name}» больше 500 МБ`); files.push({ video: f }); thumbs(); continue; } const blob = await shrink(f); files.push({ blob, url: URL.createObjectURL(blob) }); thumbs(); } catch (x) { toast(x.message); } } })(); };
   let force = false;
   submit(form, async b => {
@@ -296,7 +300,13 @@ async function statsView(days = 30) {
   $('#page').innerHTML = `<div><div class="row between"><h1>Статистика</h1><select id="days" style="width:auto" aria-label="Период">${opts([[7, 'За 7 дней'], [30, 'За 30 дней'], [90, 'За 90 дней'], [365, 'За год']], days)}</select></div><section class="panel scroll"><table><thead><tr><th>Сотрудник</th><th class="n">Добавил</th><th class="n">Показал</th><th class="n">Подборок</th><th class="n">Продал</th><th class="n">Сумма продаж</th><th class="n">Сейчас в продаже</th></tr></thead><tbody>${r.agents.map(a => `<tr><td>${esc(a.name)}${a.active ? '' : ' <span class="st off">Отключён</span>'}</td><td class="n">${a.added}</td><td class="n">${a.shown}</td><td class="n">${a.sent}</td><td class="n">${a.sold}</td><td class="n">${money(a.sum)}</td><td class="n">${a.now}</td></tr>`).join('')}</tbody></table><p class="muted">Примеры объектов не считаются. Сумма продаж берётся из цены в карточке.</p></section><section class="panel"><h2>Кто открывал контакты собственников</h2><ul class="hist">${r.views.map(v => `<li>${dt(v.at)}, ${esc(v.name)}: <a href="#/o/${v.object_id}">№${v.object_id}, ${esc(v.address)}</a></li>`).join('') || '<li class="muted">Пока никто</li>'}</ul></section></div>`;
   $('#days').onchange = e => guard(statsView)(+e.target.value);
 }
+const about = '<h2>Пробная версия сайта</h2><p>Можно пользоваться всем: картой, фильтрами, добавлением объектов, показами и подборками.</p><p><b>То, что вы добавите, сохранится только на этом устройстве.</b> Другие люди этого не увидят, а при очистке браузера данные пропадут. Общая база и вход для сотрудников появятся позже.</p>';
+function localInfo() {
+  const d = modal(`<div class="stack">${about}<div class="row"><button class="btn primary" data-close>Понятно</button>${S.objs.some(o => o.demo) ? '<button class="btn" id="demo">Убрать примеры</button>' : ''}</div></div>`);
+  $('#demo', d) && ($('#demo', d).onclick = guard(async () => { if (!await ask('Удалить все примеры вместе с их показами? Вернуть их будет нельзя.', 'Удалить примеры')) return; const r = await api('DELETE', '/api/demo'); S.objs = S.objs.filter(o => !o.demo); S.sel.clear(); toast('Удалено примеров: ' + r.deleted); route(); }));
+}
 function profile() {
+  if (LOCAL) return localInfo();
   const d = modal(`<form class="stack"><h2>${esc(S.user.name)}</h2><p class="muted">Сменить пароль</p><label>Текущий пароль<input name="old" type="password" required autocomplete="current-password"></label><label>Новый пароль, от 8 символов<input name="password" type="password" minlength="8" required autocomplete="new-password"></label><p class="err" role="alert"></p><div class="row"><button class="btn primary" type="submit">Сменить</button><button class="btn" type="button" id="out">Выйти</button><button class="btn" type="button" data-close>Закрыть</button></div></form>`);
   submit($('form', d), async b => { await api('POST', '/api/password', b); d.close(); toast('Пароль изменён'); }); $('#out').onclick = guard(async () => { await api('POST', '/api/logout'); location.href = '/'; });
 }
@@ -304,7 +314,7 @@ function profile() {
 let prev = location.hash;
 const route = guard(async () => {
   if (dirty) { if (!confirm('Уйти без сохранения? Введённые данные пропадут.')) { history.replaceState(null, '', prev); return; } dirty = false; }
-  prev = location.hash; const [, p = '', id] = (location.hash || '#/').split('/'), pages = { shows: showsView, collections: collectionsView, team: teamView, stats: statsView }, isPage = !!pages[p];
+  prev = location.hash; const [, p = '', id] = (location.hash || '#/').split('/'), pages = { shows: showsView, collections: collectionsView, stats: statsView, ...(LOCAL ? {} : { team: teamView }) }, isPage = !!pages[p];
   if ($('#dlg').open) $('#dlg').close();
   const home = !isPage && !['o', 'new', 'edit'].includes(p); document.body.classList.toggle('home', home); document.body.classList.toggle('aslist', home && !!S.aslist);
   $('#work').hidden = isPage; $('#page').hidden = !isPage; document.body.classList.toggle('edit', p === 'new' || p === 'edit'); if (p === 'o') setMap(false);
@@ -318,11 +328,12 @@ async function load() { Object.assign(S, await api('GET', '/api/state')); if (S.
   try { await load(); } catch (e) { $('#gate').hidden = false; $('#gate').textContent = e.message; return; }
   document.title = S.config.name; if (!S.user) return gate();
   $('#app').hidden = false;
-  $('#top').innerHTML = `<a class="home" href="#/"><i class="mk"></i><img src="/brand/logo.svg" alt="${esc(S.config.name)}, к объектам"></a><nav aria-label="Разделы"><a href="#/"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg>Объекты</a><a href="#/shows"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4"/></svg>Показы</a><a href="#/collections"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4h12v12H8zM4 8v12h12"/></svg>Подборки</a>${isAdmin() ? '<a href="#/team"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11a3.5 3.5 0 100-7 3.5 3.5 0 000 7zM3 20c0-4 2.500-6 6-6s6 2 6 6M16 5a3 3 0 010 6M17 14c2.500.5 4 2.500 4 6"/></svg>Команда</a><a href="#/stats"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20v-7M12 20V5M19 20v-10"/></svg>Статистика</a>' : ''}</nav><button id="me" aria-label="Мой профиль, ${esc(S.user.name)}"><i>${esc(S.user.name.trim()[0] || '?')}</i><span>${esc(S.user.name)}</span></button>`;
+  $('#top').innerHTML = `<a class="home" href="#/"><i class="mk"></i><img src="/brand/logo.svg" alt="${esc(S.config.name)}, к объектам"></a><nav aria-label="Разделы"><a href="#/"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg>Объекты</a><a href="#/shows"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4"/></svg>Показы</a><a href="#/collections"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4h12v12H8zM4 8v12h12"/></svg>Подборки</a>${isAdmin() ? (LOCAL ? '' : '<a href="#/team"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11a3.5 3.5 0 100-7 3.5 3.5 0 000 7zM3 20c0-4 2.500-6 6-6s6 2 6 6M16 5a3 3 0 010 6M17 14c2.500.5 4 2.500 4 6"/></svg>Команда</a>') + '<a href="#/stats"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20v-7M12 20V5M19 20v-10"/></svg>Статистика</a>' : ''}</nav><button id="me" aria-label="Мой профиль, ${esc(S.user.name)}"><i>${esc(S.user.name.trim()[0] || '?')}</i><span>${LOCAL ? 'Пробная' : esc(S.user.name)}</span></button>`;
   $('#me').onclick = profile; $('#flip').onclick = () => setMap(!document.body.classList.contains('showmap'));
   addEventListener('pointerdown', e => { if (S.pop && !e.target.closest?.('.filters')) openPop(null); }); addEventListener('keydown', e => { if (e.key === 'Escape' && S.pop) { const k = S.pop; openPop(null); $(`[data-pop="${k}"]`)?.focus(); } });
   addEventListener('hashchange', route); addEventListener('beforeunload', e => { if (dirty || Object.keys(up).length) e.preventDefault(); });
   RMap.init(S.config, { pick: ids => { if (ids.length === 1) location.hash = '#/o/' + ids[0]; else { S.only = ids; setMap(false); if (['', '#/'].includes(location.hash)) drawList(); else location.hash = '#/'; } }, move: () => { if (S.f.screen) drawList(true); } });
   route();
+  if (LOCAL) { let seen; try { seen = localStorage.kutSeen; localStorage.kutSeen = 1; } catch { } if (!seen) setTimeout(localInfo, 400); }
   setInterval(async () => { if (document.hidden || dirty || !['', '#/'].includes(location.hash)) return; try { const n = await api('GET', '/api/objects'); if (JSON.stringify(n) !== JSON.stringify(S.objs)) { S.objs = n; drawList(); } } catch { } }, 60000);
 })();
