@@ -1,0 +1,5 @@
+data/
+design/
+node_modules/
+*.log
+.env*
