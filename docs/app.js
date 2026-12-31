@@ -19,7 +19,7 @@ const wa = p => { let d = String(p || '').replace(/\D/g, ''); if (/^0\d{9}$/.tes
 const tel = p => 'tel:' + String(p).replace(/[^\d+]/g, '');
 let tt; function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('on'), 3500); }
 function uploadVideo(id, file, onProgress) {
-  if (LOCAL) return LOCAL.video(id, file);
+  if (LOCAL) return LOCAL.video(id, file, onProgress);
   return new Promise((ok, no) => { const x = new XMLHttpRequest(); x.open('POST', `/api/objects/${id}/videos`); x.setRequestHeader('X-App', '1'); x.setRequestHeader('Content-Type', 'application/octet-stream'); x.upload.onprogress = e => e.lengthComputable && onProgress(Math.round(e.loaded / e.total * 100)); x.onerror = () => no(new Error('Связь прервалась, видео не загружено')); x.onload = () => { let j = {}; try { j = JSON.parse(x.responseText); } catch { } x.status === 200 ? ok(j) : no(new Error(j.error || 'Видео не загружено')); }; x.send(file); });
 }
 const isVideo = f => /^video\//.test(f.type) || /\.(mp4|mov|m4v|webm|3gp)$/i.test(f.name);
@@ -222,7 +222,7 @@ async function editView(id) {
   ${o.note ? `<label>Старая заметка для своих<textarea name="note">${v('note')}</textarea></label>` : ''}
   <div class="box"><h3>Собственник</h3><p class="muted">${S.trial ? 'Пробная версия: сохранится только на этом устройстве.' : 'Видит только агент объекта.'}</p><label>Имя<input name="owner_name" value="${v('owner_name')}" autocomplete="off"></label><label>Телефон<input name="owner_phone" type="tel" value="${v('owner_phone')}" autocomplete="off"></label></div>
   ${isAdmin() ? `<label>Агент<select name="agent_id">${opts(S.team.filter(t => t.active || t.id === o.agent_id).map(t => [t.id, t.name]), o.agent_id || S.user.id)}</select></label>` : ''}
-  <div class="stack"><label>Фото до 30 штук, видео до 10 штук по ${!LOCAL ? 500 : S.trial ? 100 : 25} МБ<input type="file" id="ph" accept="image/*,video/*" multiple></label><div class="thumbs" id="thumbs"></div></div>
+  <div class="stack"><label>Фото до 30 штук, видео до 10 штук по ${LOCAL ? 100 : 500} МБ<input type="file" id="ph" accept="image/*,video/*" multiple></label><div class="thumbs" id="thumbs"></div></div>
   <p class="err" role="alert"></p><div id="dups"></div><button class="btn primary" type="submit">${id ? 'Сохранить' : 'Добавить объект'}</button></form>`;
   $('#side').scrollTop = 0;
   const form = $('#side form'), info = t => { const e = $('#ptinfo'); e.classList.toggle('warn', !!rough); e.textContent = t || rough || (pt ? 'Точка стоит. Её можно перетащить на карте.' : 'Начните писать адрес, точка появится сама. Или нажмите на карту.'); };
@@ -255,8 +255,8 @@ async function editView(id) {
     let r; $('#dups').innerHTML = '';
     try { r = await api(id ? 'PUT' : 'POST', '/api/objects' + (id ? '/' + id : ''), { ...b, ...pt, utilities: $$('[data-util]:checked', form).map(c => c.dataset.util).join(', '), force }); }
     catch (x) { if (x.duplicates) { $('#dups').innerHTML = `<div class="box">${x.duplicates.map(d => `<p><a href="#/o/${d.id}" target="_blank">№${d.id}, ${esc(d.address)}</a><br><span class="muted">${d.why}, агент ${esc(d.agent)}, ${STATUS[d.status].toLowerCase()}</span></p>`).join('')}<button type="button" class="btn" id="force">Это другой объект, сохранить</button></div>`; $('#force').onclick = () => { force = true; form.requestSubmit(); }; } throw x; }
-    let bad = 0; for (const f of files.filter(f => f.blob)) { try { r.photos.push((await api('POST', `/api/objects/${r.id}/photos`, null, f.blob)).id); } catch { bad++; } }
-    const vids = files.filter(f => f.video).map(f => f.video); put(r); dirty = false; location.hash = '#/o/' + r.id; if (vids.length) addMedia(r.id, vids); toast(bad ? `Сохранено, но не загрузилось фото: ${bad}. Добавьте их ещё раз.` : 'Объект сохранён');
+    let bad = 0, why = ''; for (const f of files.filter(f => f.blob)) { try { r.photos.push((await api('POST', `/api/objects/${r.id}/photos`, null, f.blob)).id); } catch (x) { bad++; why = x.message; } }
+    const vids = files.filter(f => f.video).map(f => f.video); put(r); dirty = false; location.hash = '#/o/' + r.id; if (vids.length) addMedia(r.id, vids); toast(bad ? `Сохранено, но не загрузилось фото: ${bad}. ${why}` : 'Объект сохранён');
   });
 }
 

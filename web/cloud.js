@@ -21,7 +21,7 @@ window.CLOUD = (() => {
   let sess = null; try { sess = JSON.parse(localStorage.kutSession || 'null'); } catch { }
   const save = v => { sess = v; try { v ? localStorage.kutSession = JSON.stringify(v) : localStorage.removeItem('kutSession'); } catch { } };
   async function gh(path, { method = 'GET', body, token = sess && sess.token, raw, etag } = {}) {
-    let r; try { r = await fetch(API + path, { method, cache: 'no-store', headers: { Accept: raw ? 'application/vnd.github.raw+json' : 'application/vnd.github+json', ...(token ? { Authorization: 'Bearer ' + token } : {}), ...(etag ? { 'If-None-Match': etag } : {}) }, body: body && JSON.stringify(body) }); } catch { fail('Нет интернета или GitHub недоступен'); }
+    let r; try { r = await fetch(API + path, { method, cache: 'no-store', headers: { Accept: raw ? 'application/vnd.github.raw+json' : 'application/vnd.github+json', ...(token ? { Authorization: 'Bearer ' + token } : {}), ...(etag ? { 'If-None-Match': etag } : {}) }, body: body && JSON.stringify(body) }); } catch { fail('Нет интернета или GitHub недоступен', { net: true }); }
     if (r.status === 401) fail('Ключ доступа к GitHub больше не действует. Администратору нужно его заменить', { key: true });
     if (r.status === 429 || (r.status === 403 && r.headers.get('x-ratelimit-remaining') === '0')) fail('Слишком много запросов к GitHub. Подождите немного', { limit: true });
     return r;
@@ -69,15 +69,21 @@ window.CLOUD = (() => {
   }
 
   /* состояние: один файл в закрытом репозитории */
-  let st = null, seen = 0;
+  let st = null, seen = 0, top = 0; // top: самый новый номер версии, который мы видели
   async function read(fresh) {
     if (st && !fresh && Date.now() - seen < 4000) return JSON.parse(st.text);
-    const r = await getJson(data, 'state.json', '', { etag: st && st.etag }); if (!r) fail('Общие данные не найдены', { key: true });
-    if (!r.same) st = { sha: r.sha, etag: r.etag, text: JSON.stringify(r.value) }; seen = Date.now(); return JSON.parse(st.text);
+    for (let i = 0; ; i++) {
+      const r = await getJson(data, 'state.json', '', { etag: st && st.etag }); if (!r) fail('Общие данные не найдены', { key: true });
+      if (!r.same) { const rev = r.value.rev || 0; if (rev < top) { if (st) break; if (i < 8) { await wait(400 * (i + 1)); continue; } } st = { sha: r.sha, etag: r.etag, text: JSON.stringify(r.value) }; top = rev; }
+      break;
+    }
+    seen = Date.now(); return JSON.parse(st.text);
   }
-  async function write(s) { try { const sha = await put(data, 'state.json', text64(s), st && st.sha); st = { sha, etag: '', text: JSON.stringify(s) }; seen = Date.now(); } catch (e) { if (e.conflict) st = null; throw e; } }
-  async function setBlob(name, blob) { const c = b64(await blob.arrayBuffer()); for (let i = 0; ; i++) try { return await put(data, 'media/' + name, c); } catch (e) { if (!e.conflict || i > 5) throw e; if (i && (await gh(file(data, 'media/' + name))).ok) return; await wait(300 + Math.random() * 900 * (i + 1)); } }
-  async function getBlob(name) { const r = await gh(file(data, 'media/' + name), { raw: true }); return r.ok ? r.blob() : null; }
+  async function write(s) { s.rev = (s.rev || 0) + 1; try { const sha = await put(data, 'state.json', text64(s), st && st.sha); st = { sha, etag: '', text: JSON.stringify(s) }; top = s.rev; seen = Date.now(); } catch (e) { if (e.conflict) st = null; throw e; } }
+  const PART = 8 * 1048576; // большие видео лежат частями
+  async function setPart(name, blob) { const c = b64(await blob.arrayBuffer()); for (let i = 0; ; i++) try { return await put(data, 'media/' + name, c); } catch (e) { if (!(e.conflict || e.net) || i > 5) throw e; if (e.conflict && i && (await gh(file(data, 'media/' + name))).ok) return; await wait(300 + Math.random() * 900 * (i + 1)); } }
+  async function setBlob(name, blob, progress) { const n = Math.ceil(blob.size / PART); if (n < 2) { await setPart(name, blob); return 1; } for (let i = 0; i < n; i++) { if (progress) progress(Math.round(i / n * 100)); await setPart(name + '.' + i, blob.slice(i * PART, (i + 1) * PART)); } return n; }
+  async function getBlob(name, parts = 1) { const list = []; for (let i = 0; i < parts; i++) { const r = await gh(file(data, 'media/' + name + (parts > 1 ? '.' + i : '')), { raw: true }); if (!r.ok) return null; list.push(await r.blob()); } return new Blob(list); }
   async function delBlob(name) { for (let i = 0; i < 4; i++) { const r = await gh(file(data, 'media/' + name)); if (!r.ok) return; const { sha } = await r.json(), d = await gh(file(data, 'media/' + name), { method: 'DELETE', body: { message: 'delete', sha } }); if (d.ok) return; await wait(400 * (i + 1)); } }
 
   /* сотрудники */

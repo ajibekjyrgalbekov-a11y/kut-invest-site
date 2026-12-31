@@ -17,21 +17,22 @@ window.LOCAL = (() => {
   const seed = () => { const now = Date.now(), s = { next: 100, objs: [], hist: [], cols: [], shows: [], views: [] }; demo.forEach((d, i) => s.objs.push({ rooms: null, area: null, land: null, floor: null, floors: null, condition: '', documents: '', utilities: '', note: '', owner_name: 'Пример', owner_phone: '', status: 'active', ...d, description: 'Пример объекта. Данные вымышлены.', id: i + 1, agent_id: 1, demo: 1, created: now - 864e5 + i, updated: now, status_at: now, photos: [], videos: [] })); return s; };
   const read = async fresh => { if (cloud) return C.read(fresh); if (await db) { const s = await idb('kv', 'readonly', o => o.get('state')); if (s) return s; } if (mem) return mem; const n = seed(); await write(n); return n; };
   const write = async s => { if (cloud) return C.write(s); if (await db) await idb('kv', 'readwrite', o => { o.put(s, 'state'); }); else mem = s; };
-  const setBlob = async (k, b) => { if (cloud) await C.setBlob(k, b); if (await db) await idb('blob', 'readwrite', o => { o.put(b, k); }); blobs.set(k, b); urls.set(k, URL.createObjectURL(b)); };
-  const drop = async ks => { if (cloud) (async () => { for (const k of ks) await C.delBlob(k); })().catch(() => { }); for (const k of ks) { if (urls.has(k)) URL.revokeObjectURL(urls.get(k)); urls.delete(k); blobs.delete(k); } if (ks.length && await db) await idb('blob', 'readwrite', o => { ks.forEach(k => o.delete(k)); }); };
+  const parts = new Map(); // сколько частей у большого видео
+  const setBlob = async (k, b, progress) => { if (cloud) parts.set(k, await C.setBlob(k, b, progress)); if (await db) try { await idb('blob', 'readwrite', o => { o.put(b, k); }); } catch (e) { if (!cloud) throw e; } blobs.set(k, b); urls.set(k, URL.createObjectURL(b)); };
+  const drop = async ks => { if (cloud) (async () => { for (const k of ks) { const n = parts.get(k) || 1; for (let i = 0; i < n; i++) await C.delBlob(n > 1 ? k + '.' + i : k); } })().catch(() => { }); for (const k of ks) { if (urls.has(k)) URL.revokeObjectURL(urls.get(k)); urls.delete(k); blobs.delete(k); } if (ks.length && await db) await idb('blob', 'readwrite', o => { ks.forEach(k => o.delete(k)); }); };
   const keys = o => [...o.photos.map(p => 'p' + p), ...o.videos.flatMap(v => ['v' + v.id, 'c' + v.id])];
   const warm = async s => { if (!await db) return; for (const k of s.objs.flatMap(keys)) if (!urls.has(k)) { const b = await idb('blob', 'readonly', o => o.get(k)); if (b) urls.set(k, URL.createObjectURL(b)); } };
   // Фото из общего репозитория загружаются, когда попадают на экран, и остаются на устройстве
   const MIME = { p: 'image/jpeg', c: 'image/jpeg', v: 'video/mp4' }, busy = new Map();
-  const fetchBlob = k => { if (urls.has(k)) return Promise.resolve(urls.get(k)); if (!busy.has(k)) busy.set(k, (async () => { let b = await db && await idb('blob', 'readonly', o => o.get(k)); if (!b) { b = await C.getBlob(k); if (!b) return null; b = new Blob([b], { type: MIME[k[0]] }); if (await db) await idb('blob', 'readwrite', o => { o.put(b, k); }).catch(() => { }); } const u = URL.createObjectURL(b); urls.set(k, u); return u; })().finally(() => busy.delete(k))); return busy.get(k); };
+  const fetchBlob = k => { if (urls.has(k)) return Promise.resolve(urls.get(k)); if (!busy.has(k)) busy.set(k, (async () => { let b = await db && await idb('blob', 'readonly', o => o.get(k)).catch(() => null); if (!b) { b = await C.getBlob(k, parts.get(k)); if (!b) return null; b = new Blob([b], { type: MIME[k[0]] }); if (await db) await idb('blob', 'readwrite', o => { o.put(b, k); }).catch(() => { }); } const u = URL.createObjectURL(b); urls.set(k, u); return u; })().finally(() => busy.delete(k))); return busy.get(k); };
   const keyIn = s => (/#k=([pcv]\d+)$/.exec(s || '') || [])[1];
   const seen = 'IntersectionObserver' in window && new IntersectionObserver(l => l.forEach(e => { if (!e.isIntersecting) return; seen.unobserve(e.target); const t = e.target, a = t.tagName === 'VIDEO' ? 'poster' : 'src', k = keyIn(t[a]); if (k) fetchBlob(k).then(u => { if (u) t[a] = u; }).catch(() => { }); }), { rootMargin: '200px' });
   if (seen) new MutationObserver(() => document.querySelectorAll('img[src*="#k="]:not([data-w]),video[poster*="#k="]:not([data-w])').forEach(e => { e.dataset.w = 1; seen.observe(e); })).observe(document.documentElement, { childList: true, subtree: true });
-  document.addEventListener('error', e => { const v = e.target, k = v.tagName === 'VIDEO' && keyIn(v.src); if (!k || v.dataset.l) return; v.dataset.l = 1; window.dispatchEvent(new CustomEvent('kut-toast', { detail: 'Загружаю видео…' })); fetchBlob(k).then(u => { if (u) { v.src = u; v.play().catch(() => { }); } }).catch(() => { }).finally(() => delete v.dataset.l); }, true);
+  document.addEventListener('play', e => { const v = e.target, k = v.tagName === 'VIDEO' && keyIn(v.src); if (!k) return; v.pause(); if (v.dataset.l) return; v.dataset.l = 1; const say = t => window.dispatchEvent(new CustomEvent('kut-toast', { detail: t })); say('Загружаю видео…'); fetchBlob(k).then(u => { if (!u) return say('Видео не найдено'); v.src = u; v.play().catch(() => say('Видео готово, нажмите ещё раз')); }).catch(e => say(e.message)).finally(() => delete v.dataset.l); }, true);
   const NOPIC = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 100"><rect width="160" height="100" fill="#2a3b36"/><path d="M68 34l28 16-28 16z" fill="#f7e6c0"/></svg>');
 
   const boss = () => ME.role === 'admin', mine = o => boss() || o.agent_id === ME.id, team = s => cloud ? s.team : [GUEST], who = (s, id) => team(s).find(u => u.id === id) || { name: 'Сотрудник' };
-  const view = ({ owner_name, owner_phone, own, ...o }) => ({ ...o, photos: [...o.photos], videos: o.videos.map(v => ({ ...v })), can: mine(o) });
+  const view = ({ owner_name, owner_phone, own, ...o }) => (o.videos.forEach(v => v.parts && parts.set('v' + v.id, v.parts)), { ...o, photos: [...o.photos], videos: o.videos.map(v => ({ ...v })), can: mine(o) });
   // контакт собственника уходит на GitHub только зашифрованным: для агента объекта и администратора
   const pack = async (s, o, agent) => { if (!cloud) return o; const { owner_name, owner_phone, ...r } = o, to = team(s).filter(u => u.role === 'admin' || u.id === agent); return { ...r, own: await C.seal({ owner_name, owner_phone }, to) }; };
   const worker = (s, id) => team(s).find(u => u.id === +id && u.active) || fail('Сотрудник не найден или отключён');
@@ -87,7 +88,7 @@ window.LOCAL = (() => {
     if (method === 'DELETE' && what === 'objects') { await gone([obj(id)]); return {}; }
     if (method === 'DELETE' && what === 'demo') { const l = s.objs.filter(o => o.demo); await gone(l); return { deleted: l.length }; }
     if (is('POST', 'objects', 'photos')) { const o = own(id); if (o.photos.length >= 30) fail('Не больше 30 фото на объект'); const n = raw.kutId ||= newId(); if (!urls.has('p' + n)) await setBlob('p' + n, raw); o.photos.push(n); await write(s); return { id: n }; }
-    if (is('POST', 'objects', 'videos')) { const o = own(id); if (o.videos.length >= 10) fail('Не больше 10 видео на объект'); const n = raw.kutId ||= newId(); if (!urls.has('v' + n)) await setBlob('v' + n, raw.file); if (raw.poster && !urls.has('c' + n)) await setBlob('c' + n, raw.poster); o.videos.push({ id: n, state: 'ready' }); await write(s); return { id: n, state: 'ready' }; }
+    if (is('POST', 'objects', 'videos')) { const o = own(id); if (o.videos.length >= 10) fail('Не больше 10 видео на объект'); const n = raw.kutId ||= newId(); if (!urls.has('v' + n)) await setBlob('v' + n, raw.file); if (raw.poster && !urls.has('c' + n)) await setBlob('c' + n, raw.poster); const p = parts.get('v' + n), x = { id: n, state: 'ready', ...(p > 1 ? { parts: p } : {}) }; o.videos.push(x); await write(s); return { ...x }; }
     if (method === 'DELETE' && what === 'photos') { own((s.objs.find(o => o.photos.includes(id)) || fail('Фото не найдено')).id); s.objs.forEach(o => { o.photos = o.photos.filter(p => p !== id); }); await write(s); await drop(['p' + id]); return {}; }
     if (method === 'DELETE' && what === 'videos') { own((s.objs.find(o => o.videos.some(v => v.id === id)) || fail('Видео не найдено')).id); s.objs.forEach(o => { o.videos = o.videos.filter(v => v.id !== id); }); await write(s); await drop(['v' + id, 'c' + id]); return {}; }
     if (what === 'collections') {
@@ -117,14 +118,16 @@ window.LOCAL = (() => {
   let queue = Promise.resolve();
   // если двое сохранили одновременно, берём свежие данные и повторяем
   const tries = async (m, u, b, raw) => { for (let i = 0; ; i++) try { return u === '/api/keys' ? (await C.setKeys(b), {}) : await run(m, u, b, raw, i > 0 || (cloud && m !== 'GET')); } catch (e) { if (!e.conflict || i > 6) throw e; await new Promise(r => setTimeout(r, 200 + Math.random() * 500 * (i + 1))); } };
-  const api = (...a) => { const p = queue.then(() => tries(...a)); queue = p.catch(() => { }); return p; };
+  // файлы идут вне очереди, чтобы сайт не ждал конца загрузки
+  const send = async (url, raw) => { const n = raw.kutId ||= newId(); if (/\/photos$/.test(url)) { if (!urls.has('p' + n)) await setBlob('p' + n, raw); return; } if (!urls.has('v' + n)) await setBlob('v' + n, raw.file, raw.progress); if (raw.poster && !urls.has('c' + n)) await setBlob('c' + n, raw.poster); };
+  const api = async (...a) => { if (cloud && a[3]) await send(a[1], a[3]); const p = queue.then(() => tries(...a)); queue = p.catch(() => { }); return p; };
   const poster = file => new Promise(ok => {
     const v = document.createElement('video'), src = URL.createObjectURL(file), done = b => { clearTimeout(t); v.removeAttribute('src'); URL.revokeObjectURL(src); ok(b); }, t = setTimeout(() => done(null), 6000);
     v.muted = v.playsInline = true; v.preload = 'auto'; v.onerror = () => done(null); v.onloadeddata = () => { v.currentTime = Math.min(.1, v.duration || 0); };
     v.onseeked = () => { try { const c = document.createElement('canvas'), k = Math.min(1, 640 / v.videoWidth); c.width = v.videoWidth * k; c.height = v.videoHeight * k; c.getContext('2d').drawImage(v, 0, 0, c.width, c.height); c.toBlob(done, 'image/jpeg', .8); } catch { done(null); } }; v.src = src;
   });
   return {
-    api, async video(id, file) { const max = cloud ? 25 : 100; if (file.size > max * 1048576) fail(`«${file.name}» больше ${max} МБ`); return api('POST', `/api/objects/${id}/videos`, null, { file, poster: await poster(file) }); },
+    api, async video(id, file, progress) { const max = 100; if (file.size > max * 1048576) fail(`«${file.name}» больше ${max} МБ`); return api('POST', `/api/objects/${id}/videos`, null, { file, progress, poster: await poster(file) }); },
     photo: id => urls.get('p' + id) || NOPIC + (cloud ? '#k=p' + id : ''), clip: id => urls.get('v' + id) || (cloud ? '#k=v' + id : ''), poster: id => urls.get('c' + id) || NOPIC + (cloud ? '#k=c' + id : '')
   };
 })();
