@@ -110,3 +110,20 @@ test('вход через открытую ссылку: защищённая к
   assert.equal((await go({ login: 'a2', password: 'test-pass-1' }, '203.0.113.6')).status, 200);
   for (const u of ['/api/objects', '/api/collections', '/api/objects/1/owner', '/photo/1', '/video/1']) assert.notEqual((await fetch(`http://127.0.0.1:${PORT}${u}`)).status, 200, u);
 });
+
+test('аккаунтами управляет только администратор', async () => {
+  const jar = {}, go = async (who, method, url, body) => { const r = await fetch(`http://127.0.0.1:${PORT}${url}`, { method, headers: { 'Content-Type': 'application/json', 'X-App': '1', 'CF-Connecting-IP': '203.0.113.77', Cookie: jar[who] || '' }, body: body && JSON.stringify(body) }); const c = r.headers.get('set-cookie'); if (c) jar[who] = c.split(';')[0]; return { s: r.status, j: await r.json().catch(() => ({})) }; };
+  assert.equal((await go('boss', 'POST', '/api/login', { login: 'admin', password: 'test-pass-1' })).s, 200);
+  const { j: { id } } = await go('boss', 'POST', '/api/users', { name: 'Новый', login: 'novy', password: 'first-pass-1' });
+  assert.equal((await go('n', 'POST', '/api/login', { login: 'novy', password: 'first-pass-1' })).s, 200);
+  // агент не видит список, не создаёт, не меняет пароли и не делает себя администратором
+  for (const [m, u, b] of [['GET', '/api/users'], ['POST', '/api/users', { name: 'X', login: 'x', password: 'xxxxxxxx1' }], ['PUT', '/api/users/' + id, { name: 'Новый', login: 'novy', role: 'admin' }], ['PUT', '/api/users/1', { name: 'A', login: 'admin', password: 'hacked-111' }], ['GET', '/api/stats']]) assert.equal((await go('n', m, u, b)).s, 403, m + u);
+  // администратор меняет пароль: старый не подходит, открытый вход закрывается, новый работает
+  assert.equal((await go('boss', 'PUT', '/api/users/' + id, { name: 'Новый', login: 'novy', role: 'agent', password: 'second-pass-2' })).s, 200);
+  assert.equal((await go('n', 'GET', '/api/objects')).s, 401);
+  assert.equal((await go('n', 'POST', '/api/login', { login: 'novy', password: 'first-pass-1' })).s, 401);
+  assert.equal((await go('n', 'POST', '/api/login', { login: 'novy', password: 'second-pass-2' })).s, 200);
+  // отключённый сотрудник не входит
+  await go('boss', 'PUT', '/api/users/' + id, { name: 'Новый', login: 'novy', role: 'agent', active: false });
+  assert.equal((await go('n', 'GET', '/api/objects')).s, 401);
+});
